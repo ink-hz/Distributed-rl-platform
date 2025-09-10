@@ -1,0 +1,59 @@
+FROM python:3.10-slim
+
+LABEL maintainer="Distributed RL Platform"
+LABEL description="Distributed Reinforcement Learning Training Platform"
+
+WORKDIR /app
+
+ENV PYTHONPATH=/app:$PYTHONPATH
+ENV PYTHONUNBUFFERED=1
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    curl \
+    wget \
+    git \
+    build-essential \
+    cmake \
+    pkg-config \
+    libzmq3-dev \
+    redis-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Install additional dependencies for the demo
+RUN pip install --no-cache-dir \
+    ray[default]==2.9.0 \
+    torch==2.1.0 \
+    numpy==1.24.3 \
+    redis==5.0.1 \
+    prometheus-client==0.19.0 \
+    msgpack==1.0.7 \
+    pyzmq==25.1.2 \
+    psutil==5.9.6
+
+# Copy source code
+COPY communication/ /app/communication/
+COPY orchestrator/ /app/orchestrator/
+COPY monitoring/ /app/monitoring/
+COPY resilience/ /app/resilience/
+COPY data_collection/ /app/data_collection/
+COPY ray/ /app/ray/
+COPY ros2/ /app/ros2/
+COPY simulation/ /app/simulation/
+COPY config/ /app/config/
+
+# Create directories for data
+RUN mkdir -p /checkpoints /logs /data
+
+# Set permissions
+RUN chmod +x /app -R
+
+# Expose ports
+EXPOSE 6379 8265 10001 5555 5556 9090 6006
+
+# Default command
+CMD ["python", "-c", "print('🚀 Distributed RL Platform Ready!'); import time; time.sleep(3600)"]

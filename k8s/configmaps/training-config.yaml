@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rl-training-config
+  namespace: rl-training
+data:
+  training_config.yaml: |
+    ray:
+      head_node: ray-head-service.rl-training.svc.cluster.local:10001
+      num_workers: 3
+      num_gpus_per_worker: 1
+      object_store_memory: 2000000000
+      
+    training:
+      algorithm: PPO
+      framework: torch
+      batch_size: 4096
+      train_batch_size: 32768
+      sgd_minibatch_size: 256
+      num_sgd_iter: 30
+      lr: 0.0003
+      gamma: 0.99
+      lambda: 0.95
+      clip_param: 0.2
+      vf_loss_coeff: 1.0
+      entropy_coeff: 0.01
+      num_envs_per_worker: 4
+      rollout_fragment_length: 200
+      
+    environment:
+      type: multi_agent
+      max_episode_steps: 1000
+      observation_space:
+        type: box
+        shape: [84, 84, 3]
+      action_space:
+        type: discrete
+        n: 6
+        
+    simulation:
+      ros_domain_id: 42
+      timeout: 30
+      step_rate: 50
+      
+    monitoring:
+      tensorboard_port: 6006
+      prometheus_port: 9090
+      log_level: INFO
+      checkpoint_freq: 100
+      eval_freq: 50

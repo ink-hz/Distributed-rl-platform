@@ -1,0 +1,118 @@
+version: '3.8'
+
+services:
+  ray-head:
+    image: rayproject/ray:2.9.0-py310
+    container_name: ray-head
+    shm_size: 2g
+    ports:
+      - "8265:8265"
+      - "6379:6379"
+      - "10001:10001"
+    environment:
+      - RAY_HEAD=1
+    command: >
+      bash -c "ray start --head --dashboard-host=0.0.0.0 --num-cpus=4 --object-store-memory=2000000000 --block"
+    volumes:
+      - ./ray:/app/ray
+      - ./config:/app/config
+      - ray-data:/tmp/ray
+    networks:
+      - rl-network
+
+  ray-worker:
+    image: rayproject/ray:2.9.0-py310-gpu
+    deploy:
+      replicas: 2
+    shm_size: 4g
+    environment:
+      - RAY_HEAD=ray-head:6379
+    command: >
+      bash -c "sleep 10 && ray start --address=ray-head:6379 --num-cpus=8 --num-gpus=1 --block"
+    volumes:
+      - ./ray:/app/ray
+      - ./config:/app/config
+      - ray-data:/tmp/ray
+    networks:
+      - rl-network
+    depends_on:
+      - ray-head
+
+  ros-bridge:
+    image: osrf/ros:humble-desktop
+    container_name: ros-bridge
+    environment:
+      - ROS_DOMAIN_ID=42
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+    ports:
+      - "5555:5555"
+      - "5556:5556"
+      - "9090:9090"
+    command: >
+      bash -c "source /opt/ros/humble/setup.bash && python3 /app/ros2/nodes/bridge_node.py"
+    volumes:
+      - ./ros2:/app/ros2
+      - ./config:/app/config
+    networks:
+      - rl-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - rl-network
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    networks:
+      - rl-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_INSTALL_PLUGINS=redis-datasource
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./config/grafana-dashboards:/etc/grafana/provisioning/dashboards
+    networks:
+      - rl-network
+    depends_on:
+      - prometheus
+
+  tensorboard:
+    image: tensorflow/tensorflow:2.15.0
+    container_name: tensorboard
+    ports:
+      - "6006:6006"
+    command: tensorboard --logdir=/logs --bind_all
+    volumes:
+      - ./logs:/logs
+    networks:
+      - rl-network
+
+networks:
+  rl-network:
+    driver: bridge
+
+volumes:
+  ray-data:
+  redis-data:
+  prometheus-data:
+  grafana-data:

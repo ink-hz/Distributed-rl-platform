@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ros-bridge
+  namespace: rl-training
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ros-bridge
+  template:
+    metadata:
+      labels:
+        app: ros-bridge
+    spec:
+      containers:
+      - name: ros-bridge
+        image: osrf/ros:humble-desktop
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          source /opt/ros/humble/setup.bash
+          python3 /app/ros2/nodes/bridge_node.py
+        resources:
+          limits:
+            cpu: 2
+            memory: 4Gi
+          requests:
+            cpu: 1
+            memory: 2Gi
+        ports:
+        - containerPort: 9090
+          name: websocket
+        - containerPort: 11311
+          name: ros-master
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+        - name: ros-config
+          mountPath: /config
+        env:
+        - name: ROS_DOMAIN_ID
+          value: "42"
+        - name: RMW_IMPLEMENTATION
+          value: "rmw_cyclonedds_cpp"
+      volumes:
+      - name: app-code
+        persistentVolumeClaim:
+          claimName: rl-code-pvc
+      - name: ros-config
+        configMap:
+          name: ros-bridge-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ros-bridge-service
+  namespace: rl-training
+spec:
+  selector:
+    app: ros-bridge
+  ports:
+  - port: 9090
+    targetPort: 9090
+    name: websocket
+  - port: 11311
+    targetPort: 11311
+    name: ros-master
+  type: ClusterIP

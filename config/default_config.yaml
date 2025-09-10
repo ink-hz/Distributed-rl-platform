@@ -1,0 +1,223 @@
+cluster:
+  name: distributed-rl-platform
+  namespace: rl-training
+  region: us-west-2
+  
+ray:
+  version: 2.9.0
+  head_node:
+    cpu: 4
+    memory: 8Gi
+    object_store_memory: 2000000000
+  worker_nodes:
+    min_replicas: 1
+    max_replicas: 10
+    default_replicas: 3
+    cpu_per_worker: 8
+    memory_per_worker: 16Gi
+    gpu_per_worker: 1
+    
+training:
+  algorithm: PPO
+  framework: torch
+  
+  hyperparameters:
+    batch_size: 4096
+    train_batch_size: 32768
+    sgd_minibatch_size: 256
+    num_sgd_iter: 30
+    lr: 3.0e-4
+    lr_schedule: linear
+    gamma: 0.99
+    lambda: 0.95
+    clip_param: 0.2
+    vf_loss_coeff: 1.0
+    entropy_coeff: 0.01
+    grad_clip: 0.5
+    kl_target: 0.01
+    
+  rollout:
+    num_envs_per_worker: 4
+    rollout_fragment_length: 200
+    batch_mode: truncate_episodes
+    explore: true
+    exploration_config:
+      type: StochasticSampling
+      
+  optimization:
+    num_gpus: 1
+    num_cpus_per_worker: 2
+    num_gpus_per_worker: 0.25
+    num_cpus_for_driver: 2
+    
+environment:
+  type: multi_agent
+  max_episode_steps: 1000
+  frame_skip: 1
+  reward_scale: 1.0
+  
+  observation:
+    type: box
+    shape: [84, 84, 3]
+    preprocessing: normalize
+    
+  action:
+    type: discrete
+    num_actions: 6
+    
+  termination:
+    timeout: 1000
+    success_threshold: 0.95
+    
+simulation:
+  backend: gazebo
+  physics_engine: ode
+  real_time_factor: 1.0
+  update_rate: 50
+  
+  ros_config:
+    domain_id: 42
+    rmw_implementation: rmw_cyclonedds_cpp
+    qos_profile: sensor_data
+    
+  gazebo_config:
+    world_file: default.world
+    gui: false
+    verbose: false
+    physics_properties:
+      gravity: [0, 0, -9.81]
+      max_step_size: 0.001
+      real_time_update_rate: 1000
+      
+  robots:
+    model: turtlebot3
+    num_robots: 4
+    spawn_radius: 5.0
+    sensors:
+      - type: lidar
+        range: 10.0
+        resolution: 0.1
+      - type: camera
+        width: 640
+        height: 480
+        fov: 90
+        
+communication:
+  zmq:
+    state_port: 5555
+    action_port: 5556
+    buffer_size: 100
+    timeout: 1000
+    
+  grpc:
+    enabled: false
+    port: 50051
+    max_message_size: 4194304
+    
+  optimization:
+    batch_messages: true
+    compression: lz4
+    serialization: msgpack
+    
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+    scrape_interval: 15s
+    
+  grafana:
+    enabled: true
+    port: 3000
+    dashboard_uid: rl-training
+    
+  tensorboard:
+    enabled: true
+    port: 6006
+    log_dir: /logs/tensorboard
+    
+  wandb:
+    enabled: false
+    project: distributed-rl
+    entity: null
+    
+  logging:
+    level: INFO
+    format: json
+    output: stdout
+    file_rotation:
+      enabled: true
+      max_size: 100MB
+      max_files: 10
+      
+checkpointing:
+  enabled: true
+  frequency: 100
+  keep_checkpoints_num: 5
+  checkpoint_score_attr: episode_reward_mean
+  checkpoint_score_order: max
+  storage:
+    type: persistent_volume
+    path: /checkpoints
+    
+scaling:
+  autoscaling:
+    enabled: true
+    metric: cpu
+    target_utilization: 70
+    scale_up_threshold: 80
+    scale_down_threshold: 30
+    
+  resource_limits:
+    max_cpu: 100
+    max_memory: 200Gi
+    max_gpu: 8
+    
+  priorities:
+    training: high
+    simulation: medium
+    monitoring: low
+    
+security:
+  rbac:
+    enabled: true
+    service_account: rl-training-sa
+    
+  network_policies:
+    enabled: true
+    ingress_rules:
+      - from: ray-cluster
+        ports: [6379, 8265, 10001]
+      - from: ros-bridge
+        ports: [5555, 5556]
+        
+  secrets:
+    provider: kubernetes
+    encryption: aes256
+    
+deployment:
+  strategy: rolling_update
+  max_surge: 1
+  max_unavailable: 0
+  
+  health_checks:
+    liveness_probe:
+      enabled: true
+      initial_delay: 30
+      period: 10
+      timeout: 5
+      failure_threshold: 3
+      
+    readiness_probe:
+      enabled: true
+      initial_delay: 10
+      period: 5
+      timeout: 3
+      success_threshold: 1
+      
+  resource_quotas:
+    enabled: true
+    limits:
+      cpu: 1000
+      memory: 2Ti
+      gpu: 16
+      persistent_volume_claims: 10

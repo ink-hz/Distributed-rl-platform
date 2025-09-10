@@ -1,0 +1,75 @@
+apiVersion: ray.io/v1alpha1
+kind: RayCluster
+metadata:
+  name: distributed-rl-cluster
+  namespace: rl-training
+spec:
+  rayVersion: '2.9.0'
+  headGroupSpec:
+    serviceType: ClusterIP
+    rayStartParams:
+      dashboard-host: '0.0.0.0'
+      num-cpus: '4'
+      object-store-memory: '2000000000'
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.9.0-py310
+          resources:
+            limits:
+              cpu: 4
+              memory: 8Gi
+            requests:
+              cpu: 2
+              memory: 4Gi
+          ports:
+          - containerPort: 6379
+            name: gcs-server
+          - containerPort: 8265
+            name: dashboard
+          - containerPort: 10001
+            name: client
+          volumeMounts:
+          - name: config-volume
+            mountPath: /app/config
+          - name: shared-memory
+            mountPath: /dev/shm
+        volumes:
+        - name: config-volume
+          configMap:
+            name: rl-training-config
+        - name: shared-memory
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+  workerGroupSpecs:
+  - replicas: 3
+    minReplicas: 1
+    maxReplicas: 10
+    groupName: worker-group
+    rayStartParams:
+      num-cpus: '8'
+      num-gpus: '1'
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.9.0-py310-gpu
+          resources:
+            limits:
+              cpu: 8
+              memory: 16Gi
+              nvidia.com/gpu: 1
+            requests:
+              cpu: 4
+              memory: 8Gi
+              nvidia.com/gpu: 1
+          volumeMounts:
+          - name: shared-memory
+            mountPath: /dev/shm
+        volumes:
+        - name: shared-memory
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Gi
